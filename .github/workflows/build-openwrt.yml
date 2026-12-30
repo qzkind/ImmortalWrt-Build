@@ -1,0 +1,153 @@
+name: 编译 OpenWrt 固件
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo_url:
+        description: '源码仓库地址'
+        required: true
+        type: string
+        default: 'https://github.com/immortalwrt/immortalwrt.git'
+      branch:
+        description: '源码分支'
+        required: true
+        type: string
+        default: 'master'
+      lan_ip:
+        description: 'LAN 口 IP 地址'
+        required: true
+        type: string
+        default: '192.168.1.1'
+      username:
+        description: '登录用户名（留空则默认 root）'
+        required: false
+        type: string
+        default: 'root'
+      password:
+        description: '登录密码'
+        required: true
+        type: string
+        default: 'password'
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    name: 编译 ${{ inputs.branch }} • ${{ github.ref_name }}
+
+    steps:
+      - name: 检出自定义配置仓库
+        uses: actions/checkout@v4
+
+      - name: 安装编译依赖
+        run: |
+          sudo apt update -y
+          sudo apt install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison \
+            build-essential bzip2 ccache clang cmake cpio curl device-tree-compiler \
+            ecj fastjar flex gawk gettext gcc-multilib g++-multilib git gnutls-dev \
+            gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses-dev libpython3-dev libreadline-dev libssl-dev libtool \
+            libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano ninja-build \
+            p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply \
+            python3-docutils python3-pyelftools qemu-utils re2c rsync scons \
+            squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim \
+            wget xmlto xxd zlib1g-dev zstd
+
+      - name: 克隆源码
+        run: |
+          git clone --depth 1 -b ${{ inputs.branch }} \
+            ${{ inputs.repo_url }} openwrt
+
+      - name: 更新 feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: 应用用户 .config 文件
+        run: |
+          if [ -f .config ]; then
+            cp .config openwrt/.config
+            echo "已应用用户自定义 .config 文件"
+          else
+            echo "未找到 .config 文件，请上传到仓库根目录"
+            exit 1
+          fi
+
+      - name: 应用自定义设置（LAN IP / 用户名 / 密码）
+        working-directory: openwrt
+        run: |
+          bash ${{ github.workspace }}/custom.sh \
+            "${{ inputs.lan_ip }}" \
+            "${{ inputs.password }}" \
+            "${{ inputs.username }}"
+
+      - name: 生成默认配置
+        working-directory: openwrt
+        run: make defconfig
+
+      - name: 下载源码包
+        working-directory: openwrt
+        run: make download -j$(nproc)
+
+      - name: 显示编译信息
+        run: |
+          echo "=============================="
+          echo "源码仓库: ${{ inputs.repo_url }}"
+          echo "分支: ${{ inputs.branch }}"
+          echo "LAN IP: ${{ inputs.lan_ip }}"
+          echo "用户名: ${{ inputs.username }}"
+          echo "=============================="
+
+      - name: 编译固件
+        working-directory: openwrt
+        run: |
+          make -j$(nproc) V=s || make -j1 V=s
+
+      - name: 整理固件文件
+        shell: bash
+        run: |
+          BRANCH="${{ inputs.branch }}"
+          DATE=$(date +%Y%m%d-%H%M)
+          TAG="${BRANCH}-${DATE}"
+
+          mkdir -p release
+          cp openwrt/bin/targets/*/*/*.bin release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.img.gz release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.vmdk release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.manifest release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/sha256sums release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/profiles.json release/ 2>/dev/null || true
+
+          ls -la release/
+          echo "TAG=${TAG}" >> $GITHUB_ENV
+
+      - name: 生成 Release changelog
+        shell: bash
+        run: |
+          cat > release.md << 'EOF'
+          ## OpenWrt 固件信息
+
+          | 项目 | 值 |
+          |------|-----|
+          | 源码仓库 | ${{ inputs.repo_url }} |
+          | 分支 | ${{ inputs.branch }} |
+          | LAN IP | ${{ inputs.lan_ip }} |
+          | 用户名 | ${{ inputs.username }} |
+
+          ⚠️ 首次登录后请务必修改密码
+          EOF
+
+      - name: 发布到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: OpenWrt ${{ inputs.branch }} - ${{ env.TAG }}
+          body_path: release.md
+          files: release/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
