@@ -1,0 +1,27 @@
+#!/bin/sh
+# ============================================================
+# 永强网络 · 防火墙：PPPoE 客户端 NAT（首启执行一次，执行后自动删除）
+# 把 pppoe-server 动态生成的 ppp0/ppp1/... 接口纳入 lan zone（通配 ppp+），
+# 使拨号客户端（10.x.0.x）的流量能经 lan→wan 转发 + wan 的 masq 上外网。
+# ============================================================
+
+# 定位 name=lan 的 zone（默认即 @zone[0]，按名找更稳）
+LAN_ZONE="firewall.@zone[0]"
+for z in $(uci show firewall 2>/dev/null | grep -E '^firewall\.@zone\[[0-9]+\]=zone' | cut -d= -f1); do
+    [ "$(uci -q get ${z}.name)" = "lan" ] && LAN_ZONE="$z" && break
+done
+
+# 把 ppp+ 通配加入 lan zone 的 device 列表（fw4 会匹配所有 pppX 动态接口）
+uci add_list "${LAN_ZONE}.device=ppp+"
+
+# 兜底：确保存在 lan -> wan 转发（默认配置已有，这里防止被删）
+HAVE_FWD=$(uci show firewall 2>/dev/null | grep -c "@forwarding\[[0-9]*\]\.dest='wan'")
+if [ "$HAVE_FWD" -eq 0 ]; then
+    uci add firewall forwarding
+    uci set firewall.@forwarding[-1].src='lan'
+    uci set firewall.@forwarding[-1].dest='wan'
+fi
+
+uci commit firewall
+
+exit 0

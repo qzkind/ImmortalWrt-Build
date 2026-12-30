@@ -1,0 +1,12 @@
+# PPP 选项（PPPoE 服务器全局，所有实例共用）
+# CHAP 认证（账号在 /etc/ppp/chap-secrets）
+require-chap
+login
+lcp-echo-interval 10
+lcp-echo-failure 2
+mtu 1492
+mru 1492
+netmask 255.255.255.0
+# 下发的 DNS（按需改）
+ms-dns 223.5.5.5
+ms-dns 119.29.29.29

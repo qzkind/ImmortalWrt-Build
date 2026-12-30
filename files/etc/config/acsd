@@ -1,0 +1,7 @@
+config acsd 'main'
+	option db_path '/etc/acs/acs.db'
+	option cwmp_addrs ':7547'
+	option api_addr ':8080'
+	# port_map = CWMP 来源端口 -> 运营商；只能映射 CWMP 监听端口（8080 是 API 口，不是 CWMP 口）
+	# 要按端口区分更多运营商：先在 cwmp_addrs 加监听端口（如 :7547,:7548），再在此映射
+	option port_map '7547=电信'

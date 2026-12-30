@@ -116,4 +116,19 @@ UCIEOF
 chmod +x files/etc/uci-defaults/99-custom-settings
 
 echo "    ✅ 时区已设置为 Asia/Shanghai"
+
+# ==============================
+# 5. 合并仓库自带 files 覆盖文件（wireless / acsd / uci-defaults 等）
+#    仓库根目录 files/ 会整体合并进 openwrt/files/，随镜像打包
+# ==============================
+if [ -d "../files" ]; then
+  cp -rf ../files/. ./files/
+  echo "    ✅ 已合并仓库 files 覆盖文件"
+  # 修正可执行权限：uci-defaults / init.d / usr/sbin 下的脚本与二进制需要 +x
+  find ./files -type f \( -path '*/uci-defaults/*' -o -path '*/init.d/*' -o -path '*/usr/sbin/*' \) -exec chmod +x {} \;
+  echo "    ✅ 已修正 files 可执行权限"
+else
+  echo "    ⚠️ 未找到仓库 files 目录，跳过合并"
+fi
+
 echo ">>> 自定义设置完成"

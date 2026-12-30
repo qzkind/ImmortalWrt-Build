@@ -1,0 +1,5 @@
+# 固件目标是 Linux：所有文本文件强制 LF，禁止 CRLF 转换
+* text=auto eol=lf
+
+# 自研 ACS 二进制，不参与换行符/文本归一化
+files/usr/sbin/acsd binary
