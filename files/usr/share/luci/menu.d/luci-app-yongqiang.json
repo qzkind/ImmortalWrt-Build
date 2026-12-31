@@ -1,0 +1,14 @@
+{
+	"admin/services/yongqiang": {
+		"title": "永强网络 · 服务与访问控制",
+		"order": 1,
+		"action": {
+			"type": "view",
+			"path": "yongqiang"
+		},
+		"depends": {
+			"acl": [ "luci-app-yongqiang" ],
+			"uci": { "yongqiang": true }
+		}
+	}
+}
