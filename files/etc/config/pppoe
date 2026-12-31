@@ -1,0 +1,10 @@
+# 永强网络 · PPPoE 服务端默认实例（由「服务 → 永强网络服务与访问控制」勾选启用）
+config pppoe_server 'yongqiang'
+	option enabled '0'
+	option interface 'br-lan'
+	option ac_name 'yongqiang-ac'
+	list service_name 'yongqiang-internet'
+	option localip '10.8.0.1'
+	option firstremoteip '10.8.0.100'
+	option maxsessions 64
+	option optionsfile '/etc/ppp/pppoe-server-options'
