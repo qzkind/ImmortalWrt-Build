@@ -1,0 +1,6 @@
+#!/bin/sh
+# 永强网络 · 默认启用 Argon 主题（与 ZWRT 18.18.18.1 同款卡片式 UI）
+uci set luci.main.mediaurlbase='/luci-static/argon'
+uci set luci.main.lang='zh_cn'
+uci commit luci
+exit 0
