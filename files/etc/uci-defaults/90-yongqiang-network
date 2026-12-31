@@ -1,70 +1,37 @@
 #!/bin/sh
 # ============================================================
-# 永强网络 · 接口规划（首启执行一次，执行后自动删除）—— 802.1Q trunk 版
-# ============================================================
-# 模型：x86_64 纯 Linux bridge + 8021q（8021q/bridge 内核已内置，无需额外 kmod）
-#   物理 LAN 口(trunk) → 8021q 子接口 ethX.10~15 → 各自 bridge br-vlan10~15 → interface
-#   无线 VAP 绑 network=vlanX 后由 netifd 自动桥进 br-vlanX，实现有线/无线同 VLAN
+# 永强网络 · 默认极简网络（首启执行一次，执行后自动删除）
+# ------------------------------------------------------------
+#   eth0 = WAN（DHCP 客户端，默认启用；要 PPPoE 进页面自己改）
+#   eth1 = LAN 管理口 br-lan（IP 由 custom.sh 的 lan_ip 决定，默认 192.168.1.1）
 #
-# 口规划（脚本只预设 LAN trunk 口，其余留空进页面自己绑）：
-#   eth1        = 板载管理口（保留默认 br-lan 192.168.1.1，不动）
-#   猫棒口      = 上联 wan（默认 disabled，进页面自己绑口 + 配 PPPoE/DHCP）
-#   OLT 口      = br-olt（bridge 不启 vlan_filtering，1-4094 全透，不设 IP，自己绑口）
-#   LAN trunk口 = 默认 eth1（跑 6 个业务 VLAN，见下，可按实际改 LAN_TRUNK）
-#
-# 6 个业务 VLAN：10 管理 / 11 上网 / 12 IPTV / 13 语音 / 14 TR-069 / 15 预留
+#   不预建 VLAN 子接口 / br-vlan / OLT 桥，
+#   后续需要时在 LuCI「网络 → 接口 / 设备」里自行添加。
+#   （完整 VLAN 10~15 规划见工作区《接入网接口与VLAN服务规划.md》）
 # ============================================================
 
-LAN_TRUNK='eth1'   # ★ LAN 业务 trunk 口，按实际硬件改这一个变量即可
-
-# ---------- 0) 管理口：确保 br-lan 存在并绑 eth1（custom.sh 覆盖 network 会丢 br-lan 定义，这里补回） ----------
-#   LAN 口 IP 由 custom.sh 的 lan_ip 参数决定（默认 192.168.1.1），此处只补 bridge 设备与物理口
+# ---------- LAN 管理口：br-lan = eth1 ----------
 uci -q delete network.lan_dev
 uci set network.lan_dev=device
 uci set network.lan_dev.name='br-lan'
 uci set network.lan_dev.type='bridge'
 uci -q delete network.lan_dev.ports
 uci add_list network.lan_dev.ports='eth1'
+uci set network.lan.proto='static'
+uci set network.lan.netmask='255.255.255.0'
+uci -q delete network.lan.ip6assign
+uci set network.lan.ip6assign='60'
 
-# ---------- 1) 不自动绑 WAN：清空默认 wan/wan6 物理口，进页面自己配猫棒口 ----------
+# ---------- WAN：eth0，DHCP，默认启用 ----------
 uci -q delete network.wan.device
+uci set network.wan.device='eth0'
 uci set network.wan.proto='dhcp'
-uci set network.wan.disabled='1'
+uci -q delete network.wan.disabled
+
 uci -q delete network.wan6.device 2>/dev/null
-uci set network.wan6.disabled='1' 2>/dev/null
-
-# ---------- 2) OLT 口：bridge 不启 vlan_filtering = 1-4094 原样透传，不设 IP ----------
-uci set network.oltdev=device
-uci set network.oltdev.name='br-olt'
-uci set network.oltdev.type='bridge'
-uci set network.olt=interface
-uci set network.olt.device='br-olt'
-uci set network.olt.proto='none'
-
-# ---------- 3) LAN 业务 VLAN ×6：802.1Q trunk ----------
-# 每个 VLAN 三层结构：
-#   8021q 子接口(eth1.vid) → bridge(br-vlanN) → interface(vlanN, 192.168.N.1/24)
-for vid in 10 11 12 13 14 15; do
-    # 2.1 8021q 子接口 device（父口=LAN_TRUNK，VLAN ID=vid，设备名=ethX.vid）
-    uci set network.vlan${vid}q=device
-    uci set network.vlan${vid}q.type='8021q'
-    uci set network.vlan${vid}q.ifname="${LAN_TRUNK}"
-    uci set network.vlan${vid}q.vid="${vid}"
-    uci set network.vlan${vid}q.name="${LAN_TRUNK}.${vid}"
-
-    # 2.2 bridge（先含有线 8021q 子接口；无线 VAP 绑 network=vlanN 会自动加入）
-    uci set network.vlan${vid}dev=device
-    uci set network.vlan${vid}dev.name="br-vlan${vid}"
-    uci set network.vlan${vid}dev.type='bridge'
-    uci add_list network.vlan${vid}dev.ports="${LAN_TRUNK}.${vid}"
-
-    # 2.3 interface（绑 bridge，静态 IP 192.168.N.1/24）
-    uci set network.vlan${vid}=interface
-    uci set network.vlan${vid}.device="br-vlan${vid}"
-    uci set network.vlan${vid}.proto='static'
-    uci set network.vlan${vid}.ipaddr="192.168.${vid}.1"
-    uci set network.vlan${vid}.netmask='255.255.255.0'
-done
+uci set network.wan6.device='eth0' 2>/dev/null
+uci set network.wan6.proto='dhcpv6' 2>/dev/null
+uci -q delete network.wan6.disabled 2>/dev/null
 
 uci commit network
 
