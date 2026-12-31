@@ -103,7 +103,7 @@ cat > files/etc/uci-defaults/99-custom-settings << UCIEOF
 # 首次启动自动执行的设置
 
 # 设置主机名
-uci set system.@system[0].hostname='OpenWrt'
+uci set system.@system[0].hostname='永强网络'
 
 # 设置时区
 uci set system.@system[0].timezone='CST-8'
