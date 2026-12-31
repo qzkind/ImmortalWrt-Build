@@ -53,7 +53,7 @@ return view.extend({
 		const origSave = m.save.bind(m);
 		m.save = function (cb, silent) {
 			return origSave(cb, silent).then(() =>
-				fs.exec('/etc/init.d/yongqiang-ctl', ['apply'])
+				fs.exec('/etc/init.d/yongqiang-ctl')
 			).then((res) => {
 				if (res && res.code && res.code !== 0) {
 					ui.addNotification(null, E('p', _('服务开关应用失败：%s').format(res.stderr || res.code)), 'error');
