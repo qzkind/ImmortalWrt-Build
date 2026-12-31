@@ -1,0 +1,11 @@
+{
+	"luci-app-yongqiang": {
+		"description": "Grant UCI access for yongqiang services and WAN access control",
+		"read": {
+			"uci": [ "yongqiang", "pppoe" ]
+		},
+		"write": {
+			"uci": [ "yongqiang", "pppoe" ]
+		}
+	}
+}
