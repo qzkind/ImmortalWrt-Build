@@ -1,99 +1,27 @@
 # ============================================================
-# 永强网络 · 软路由无线配置模板（多 SSID / 多 VAP / MESH / VLAN 隔离）
+# 永强网络 · 无线默认配置（默认关闭，保持界面干净）
 # ============================================================
-# 说明：
-#   1. 本文件刷机后会被打包进 /etc/config/wireless。
-#   2. radio 的 path 因网卡插槽而异，首启后请用 `wifi detect` 查看真实 path（只打印、不覆盖手写 VAP），
-#      再把下面 option path 替换成实际值（或直接进 LuCI「网络→无线」点「编辑」）。
-#      查询网卡真实路径：iw dev  /  cat /sys/class/ieee80211/*/device/uevent
-#   3. 每个「无线子接口」(config wifi-iface) = 一个 VAP（虚拟 AP），
-#      通过 option network 绑定不同的 VLAN 接口，实现通道隔离。
-#   4. country 必须设 CN，否则 5G 信道/功率受限。
+# 默认不预置多 SSID / VAP / MESH，避免引用尚未创建的 VLAN 接口报错。
+# 需要无线 AC（MESH + 多 SSID + 多 VAP + VLAN 隔离）时：
+#   1. 先 `wifi detect` 生成真实 radio path
+#   2. 在 LuCI「网络 → 无线」里新增 SSID，按规划绑定到对应 VLAN 接口
+#   3. 完整模板见工作区《无线AC功能-MESH多SSID-VLAN配置说明.md》
 # ============================================================
 
 config wifi-device 'radio0'
 	option type 'mac80211'
-	option path 'pci0000:00/0000:00:1c.0/0000:01:00.0'   # MT7921/7922（M.2），按实际改
 	option channel '36'
 	option band '5g'
 	option htmode 'HE80'
 	option country 'CN'
 	option cell_density '0'
-	option disabled '0'
+	option disabled '1'
 
 config wifi-device 'radio1'
 	option type 'mac80211'
-	option path 'pci0000:00/0000:00:1c.1/0000:02:00.0'   # QCA988x（经典 AP 卡），按实际改
 	option channel '149'
 	option band '5g'
 	option htmode 'VHT80'
 	option country 'CN'
 	option cell_density '0'
-	option disabled '0'
-
-# ---------- radio0（MT7921/7922）上的多 VAP ----------
-
-# VAP1：主网（绑 VLAN 11 → 接口 main）
-config wifi-iface 'main_0'
-	option device 'radio0'
-	option mode 'ap'
-	option ssid '永强-主网'
-	option encryption 'psk2'
-	option key 'yongqiang@main'
-	option network 'vlan11'
-	option isolate '0'
-
-# VAP2：IPTV（绑 VLAN 12 → 接口 iptv）
-config wifi-iface 'iptv_0'
-	option device 'radio0'
-	option mode 'ap'
-	option ssid '永强-IPTV'
-	option encryption 'psk2'
-	option key 'yongqiang@iptv'
-	option network 'vlan12'
-	option isolate '1'
-
-# VAP3：访客（绑 VLAN 13 → 接口 guest，客户端隔离）
-config wifi-iface 'guest_0'
-	option device 'radio0'
-	option mode 'ap'
-	option ssid '永强-访客'
-	option encryption 'psk2'
-	option key 'yongqiang@guest'
-	option network 'vlan15'
-	option isolate '1'
-
-# ---------- radio1（QCA988x）上的多 VAP ----------
-
-# VAP4：主网（同 SSID 冗余，绑同一 VLAN 11 → 接口 main）
-config wifi-iface 'main_1'
-	option device 'radio1'
-	option mode 'ap'
-	option ssid '永强-主网'
-	option encryption 'psk2'
-	option key 'yongqiang@main'
-	option network 'vlan11'
-	option isolate '0'
-
-# VAP5：访客（绑 VLAN 13 → 接口 guest）
-config wifi-iface 'guest_1'
-	option device 'radio1'
-	option mode 'ap'
-	option ssid '永强-访客'
-	option encryption 'psk2'
-	option key 'yongqiang@guest'
-	option network 'vlan15'
-	option isolate '1'
-
-# ---------- MESH（802.11s 骨干回程，单独一个 radio 或复用 radio1） ----------
-# 说明：mesh 节点间不经过 VLAN 三层，直接二层层网互连；mesh 已纳入主网
-#       （option network 'vlan11'，mesh 接口自动加入 br-vlan11 桥）。
-#       多台设备 mesh_id 必须一致，信道一致，加密一致。
-config wifi-iface 'mesh0'
-	option device 'radio1'
-	option mode 'mesh'
-	option mesh_id 'yongqiang-mesh'
-	option mesh_fwding '1'
-	option encryption 'sae'
-	option key 'yongqiang@mesh'
-	option network 'vlan11'
+	option disabled '1'
