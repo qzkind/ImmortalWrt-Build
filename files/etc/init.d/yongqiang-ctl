@@ -6,6 +6,7 @@
 # ============================================================
 START=98
 STOP=10
+EXTRA_COMMANDS="apply"
 
 apply() {
 	local wan_admin wan_ports wan_src_ip acsd_en pppoe_en
@@ -33,16 +34,16 @@ apply() {
 		uci set firewall.@rule[-1].target='ACCEPT'
 		uci set uhttpd.main.rfc1918_filter='0'
 		for d in $(uci show dropbear 2>/dev/null \
-			| grep -E '^dropbear\.@dropbear\[[0-9]+\]=dropbear' \
+			| grep -E '^dropbear\.[^.]+=dropbear' \
 			| cut -d= -f1 | sed 's/^dropbear\.//'); do
 			uci -q delete "dropbear.$d.Interface"
 		done
 	else
 		uci set uhttpd.main.rfc1918_filter='1'
 		for d in $(uci show dropbear 2>/dev/null \
-			| grep -E '^dropbear\.@dropbear\[[0-9]+\]=dropbear' \
+			| grep -E '^dropbear\.[^.]+=dropbear' \
 			| cut -d= -f1 | sed 's/^dropbear\.//'); do
-			uci set "dropbear.$d.Interface='lan'"
+			uci set "dropbear.$d.Interface=lan"
 		done
 	fi
 	uci commit firewall
@@ -77,3 +78,5 @@ apply() {
 
 start() { apply; }
 restart() { apply; }
+# rpcd file.exec 仅放行不带参数的脚本路径；无参数调用(action=help)时直接应用勾选
+help() { apply; }
