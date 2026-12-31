@@ -1,0 +1,4 @@
+#!/bin/sh
+# 启用「永强网络服务与访问控制」开机应用（按 /etc/config/yongqiang 中的勾选状态）
+/etc/init.d/yongqiang-ctl enable >/dev/null 2>&1
+exit 0
