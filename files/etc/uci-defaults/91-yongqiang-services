@@ -1,38 +1,9 @@
 #!/bin/sh
 # ============================================================
-# 永强网络 · DHCP + PPPoE 服务（首启执行一次，执行后自动删除）
-#   DHCP ：每个业务 VLAN 一段独立地址池（IPTV VLAN12 走组播，不启 DHCP）
-#   PPPoE：上网(VLAN11) + 预留(VLAN15) 各一个独立实例，独立 PPP 地址池
+# 永强网络 · 服务预置（默认留空）
+# ------------------------------------------------------------
+# 不预建 VLAN 的 DHCP 池与 PPPoE 多实例，保持默认网络干净。
+# 后续在 LuCI「网络 → 接口」建好 VLAN 后，再按需添加 DHCP / PPPoE。
+# 参考配置见工作区《接入网接口与VLAN服务规划.md》。
 # ============================================================
-
-# ---------- DHCP（vlan12 IPTV 不启，其余 10/11/13/14/15 都启） ----------
-for id in 10 11 13 14 15; do
-    uci set dhcp.vlan${id}=dhcp
-    uci set dhcp.vlan${id}.interface="vlan${id}"
-    uci set dhcp.vlan${id}.start='100'
-    uci set dhcp.vlan${id}.limit='150'
-    uci set dhcp.vlan${id}.leasetime='12h'
-done
-uci commit dhcp
-
-# ---------- PPPoE 服务器（多实例：每个实例绑一个 VLAN 接口） ----------
-# localip/firstremoteip 用独立 PPP 网段 10.{vlan}.0.0/24，避免与 VLAN 接口 IP 冲突
-set_pppoe() {
-    local id="$1"
-    local ac="$2"
-    uci set pppoe.pppoe${id}=pppoe_server
-    uci set pppoe.pppoe${id}.interface="vlan${id}"
-    uci set pppoe.pppoe${id}.ac_name="${ac}"
-    uci set pppoe.pppoe${id}.localip="10.${id}.0.1"
-    uci set pppoe.pppoe${id}.firstremoteip="10.${id}.0.2"
-    uci set pppoe.pppoe${id}.maxsessions='64'
-    uci set pppoe.pppoe${id}.optionsfile='/etc/ppp/pppoe-server-options'
-    uci set pppoe.pppoe${id}.randomsessions='1'
-    uci set pppoe.pppoe${id}.mss='1468'
-    uci set pppoe.pppoe${id}.timeout='60'
-}
-set_pppoe 11 'yongqiang-internet'
-set_pppoe 15 'yongqiang-reserve'
-uci commit pppoe
-
 exit 0
