@@ -1,0 +1,79 @@
+#!/bin/sh /etc/rc.common
+# ============================================================
+# 永强网络 · UI 服务开关执行器
+# 由 LuCI「服务 → 永强网络服务与访问控制」勾选后调用 apply 生效。
+# 所有开关默认关闭，保持系统干净、安全。
+# ============================================================
+START=98
+STOP=10
+
+apply() {
+	local wan_admin wan_ports wan_src_ip acsd_en pppoe_en
+	wan_admin=$(uci -q get yongqiang.main.wan_admin || echo 0)
+	wan_ports=$(uci -q get yongqiang.main.wan_ports || echo "22 80")
+	wan_src_ip=$(uci -q get yongqiang.main.wan_src_ip || echo "")
+	acsd_en=$(uci -q get yongqiang.main.acsd || echo 0)
+	pppoe_en=$(uci -q get yongqiang.main.pppoe_server || echo 0)
+
+	# ---------- 1) WAN 管理访问控制 ----------
+	local s
+	for s in $(uci show firewall 2>/dev/null \
+		| grep -E "^firewall\.@rule\[[0-9]+\]\.name='Allow-WAN-Admin'" \
+		| cut -d= -f1 | sed 's/^firewall\.//; s/\.name$//'); do
+		uci -q delete "firewall.$s"
+	done
+
+	if [ "$wan_admin" = "1" ]; then
+		uci add firewall rule
+		uci set firewall.@rule[-1].name='Allow-WAN-Admin'
+		uci set firewall.@rule[-1].src='wan'
+		uci set firewall.@rule[-1].proto='tcp'
+		uci set firewall.@rule[-1].dest_port="$wan_ports"
+		[ -n "$wan_src_ip" ] && uci set firewall.@rule[-1].src_ip="$wan_src_ip"
+		uci set firewall.@rule[-1].target='ACCEPT'
+		uci set uhttpd.main.rfc1918_filter='0'
+		for d in $(uci show dropbear 2>/dev/null \
+			| grep -E '^dropbear\.@dropbear\[[0-9]+\]=dropbear' \
+			| cut -d= -f1 | sed 's/^dropbear\.//'); do
+			uci -q delete "dropbear.$d.Interface"
+		done
+	else
+		uci set uhttpd.main.rfc1918_filter='1'
+		for d in $(uci show dropbear 2>/dev/null \
+			| grep -E '^dropbear\.@dropbear\[[0-9]+\]=dropbear' \
+			| cut -d= -f1 | sed 's/^dropbear\.//'); do
+			uci set "dropbear.$d.Interface='lan'"
+		done
+	fi
+	uci commit firewall
+	uci commit dropbear
+	uci commit uhttpd
+	/etc/init.d/firewall restart >/dev/null 2>&1
+	/etc/init.d/dropbear restart >/dev/null 2>&1
+	/etc/init.d/uhttpd restart >/dev/null 2>&1
+
+	# ---------- 2) TR-069 / CWMP ACS（acsd） ----------
+	if [ "$acsd_en" = "1" ]; then
+		/etc/init.d/acsd enable >/dev/null 2>&1
+		/etc/init.d/acsd restart >/dev/null 2>&1
+	else
+		/etc/init.d/acsd stop >/dev/null 2>&1
+		/etc/init.d/acsd disable >/dev/null 2>&1
+	fi
+
+	# ---------- 3) PPPoE 服务端 ----------
+	if [ "$pppoe_en" = "1" ]; then
+		uci set pppoe.yongqiang.enabled='1'
+		uci commit pppoe
+		/etc/init.d/pppoe-server enable >/dev/null 2>&1
+		/etc/init.d/pppoe-server restart >/dev/null 2>&1
+	else
+		uci set pppoe.yongqiang.enabled='0'
+		uci commit pppoe
+		/etc/init.d/pppoe-server stop >/dev/null 2>&1
+		/etc/init.d/pppoe-server disable >/dev/null 2>&1
+	fi
+}
+
+start() { apply; }
+restart() { apply; }
