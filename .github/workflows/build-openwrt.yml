@@ -119,6 +119,10 @@ jobs:
           cp openwrt/bin/targets/*/*/*.bin release/ 2>/dev/null || true
           cp openwrt/bin/targets/*/*/*.img.gz release/ 2>/dev/null || true
           cp openwrt/bin/targets/*/*/*.vmdk release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.vdi release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.vhdx release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.qcow2 release/ 2>/dev/null || true
+          cp openwrt/bin/targets/*/*/*.iso release/ 2>/dev/null || true
           cp openwrt/bin/targets/*/*/*.manifest release/ 2>/dev/null || true
           cp openwrt/bin/targets/*/*/sha256sums release/ 2>/dev/null || true
           cp openwrt/bin/targets/*/*/profiles.json release/ 2>/dev/null || true
