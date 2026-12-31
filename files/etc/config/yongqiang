@@ -1,0 +1,6 @@
+config services 'main'
+	option wan_admin '0'
+	option wan_ports '22 80'
+	option wan_src_ip ''
+	option acsd '0'
+	option pppoe_server '0'
