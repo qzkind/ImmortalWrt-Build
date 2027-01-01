@@ -1,0 +1,18 @@
+#!/bin/sh /etc/rc.common
+# ============================================================
+# 永强网络 · PPTP 服务端（由 yongqiang-ctl 启用并生成配置）
+# 不用包自带的 /etc/init.d/pptpd，避免它把 /etc/ppp/chap-secrets 改写成软链接
+# 导致 PPPoE 账号丢失。
+# 配置文件：/var/etc/yq-pptpd.conf、/var/etc/yq-options.pptpd（由 yongqiang-ctl 生成）
+# ============================================================
+START=99
+USE_PROCD=1
+
+start_service() {
+	[ -x /usr/sbin/pptpd ] || return 0
+	[ -f /var/etc/yq-pptpd.conf ] || return 0
+	procd_open_instance
+	procd_set_param command /usr/sbin/pptpd -c /var/etc/yq-pptpd.conf --fg -o /var/etc/yq-options.pptpd
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}

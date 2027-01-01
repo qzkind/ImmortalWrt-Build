@@ -1,6 +1,65 @@
-config services 'main'
+# ============================================================
+# 永强网络 · 主页服务配置（默认全部关闭）
+# 由 LuCI「服务 → 永强网络 · 服务与访问控制」读写
+# 修改后点击「保存并应用」，由 /etc/init.d/yongqiang-ctl 生成各服务真实配置并启停
+# ============================================================
+
+# ---------- 1) 访问控制（WAN 侧管理 + 内置服务） ----------
+config access 'access'
 	option wan_admin '0'
 	option wan_ports '22 80'
 	option wan_src_ip ''
 	option acsd '0'
-	option pppoe_server '0'
+
+# ---------- 2) PPPoE 服务端（绑定端口 / AC名 / 地址池 / DNS） ----------
+# interface：lan（eth1/br-lan）、wan（eth0）等逻辑接口名
+config pppoe 'pppoe_srv'
+	option enabled '0'
+	option interface 'lan'
+	option ac_name 'yongqiang-ac'
+	option service_name 'yongqiang-internet'
+	option localip '10.8.0.1'
+	option firstremoteip '10.8.0.100'
+	option maxsessions '64'
+	option dns1 '223.5.5.5'
+	option dns2 '119.29.29.29'
+
+# ---------- 3) 语音服务器（Asterisk / SIP 分机） ----------
+config voice 'voice_srv'
+	option enabled '0'
+	option bind '0.0.0.0'
+	option port '5060'
+
+# ---------- 4) 动态 DNS（ddns-scripts） ----------
+config ddns 'ddns_main'
+	option enabled '0'
+	option service 'aliyun.com'
+	option domain ''
+	option username ''
+	option password ''
+	option interface 'wan'
+	option interval '10'
+	option update_url ''
+
+# ---------- 5) VPN：PPTP 服务端 ----------
+config pptp 'pptp_srv'
+	option enabled '0'
+	option localip '192.168.100.1'
+	option remoteip '192.168.100.20-40'
+	option dns1 '223.5.5.5'
+	option dns2 '119.29.29.29'
+
+# ---------- 6) VPN：SoftEther 服务开关（用户/策略用自带页面或 vpncmd） ----------
+config softether 'softether_srv'
+	option enabled '0'
+
+# ============================================================
+# 账号类配置（匿名段，在页面表格中增删）
+# ------------------------------------------------------------
+# PPPoE 账号： config pppoe_account
+#   option username '用户'  option password '密码'  option ip '固定IP(可空)'
+# PPTP  账号： config pptp_account
+#   option username '用户'  option password '密码'  option ip '限定IP(可空)'
+# SIP   分机： config voice_ext
+#   option number '1001'  option password '密码'  option callerid '显示名(可空)'
+# ============================================================

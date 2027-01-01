@@ -1,23 +1,72 @@
 #!/bin/sh /etc/rc.common
 # ============================================================
-# 永强网络 · UI 服务开关执行器
-# 由 LuCI「服务 → 永强网络服务与访问控制」勾选后调用 apply 生效。
-# 所有开关默认关闭，保持系统干净、安全。
+# 永强网络 · 主控执行器
+# 读取 /etc/config/yongqiang，生成各服务真实配置并启停：
+#   1) WAN 管理访问控制（LuCI/SSH）
+#   2) TR-069 / CWMP ACS（acsd）
+#   3) PPPoE 服务端（rp-pppoe，账号写在 /etc/ppp/chap-secrets）
+#   4) 语音服务器（Asterisk SIP，生成 sip.conf / extensions.conf）
+#   5) 动态 DNS（ddns-scripts，生成 /etc/config/ddns）
+#   6) VPN：PPTP 服务端（yq-pptpd，生成配置）
+#   7) VPN：SoftEther 开关
+# 所有开关默认关闭。
 # ============================================================
 START=98
 STOP=10
 EXTRA_COMMANDS="apply"
 
-apply() {
-	local wan_admin wan_ports wan_src_ip acsd_en pppoe_en
-	wan_admin=$(uci -q get yongqiang.main.wan_admin || echo 0)
-	wan_ports=$(uci -q get yongqiang.main.wan_ports || echo "22 80")
-	wan_src_ip=$(uci -q get yongqiang.main.wan_src_ip || echo "")
-	acsd_en=$(uci -q get yongqiang.main.acsd || echo 0)
-	pppoe_en=$(uci -q get yongqiang.main.pppoe_server || echo 0)
+# 记录上次已应用的值；返回 0 表示发生变化
+STATE_DIR=/tmp/yq_applied
+yq_changed() {
+	local f="$STATE_DIR/$1" old
+	mkdir -p "$STATE_DIR"
+	old=$(cat "$f" 2>/dev/null)
+	if [ "$old" != "$2" ]; then
+		echo "$2" > "$f"
+		return 0
+	fi
+	return 1
+}
 
-	# ---------- 1) WAN 管理访问控制 ----------
-	local s
+# 读取 yongqiang 配置项，带默认值
+yq_get() {
+	local v
+	v=$(uci -q get "yongqiang.$1" 2>/dev/null)
+	[ -n "$v" ] && echo "$v" || echo "$2"
+}
+
+# 列出某类型的所有匿名/命名段 uci 路径
+yq_sections() {
+	uci -q show yongqiang 2>/dev/null | grep -E "^yongqiang\.[^=]+=$1\$" | cut -d= -f1
+}
+
+# 生成 /etc/ppp/chap-secrets（PPPoE + PPTP 共用）
+write_chap_secrets() {
+	local sec u p ip
+	[ -L /etc/ppp/chap-secrets ] && rm -f /etc/ppp/chap-secrets
+	mkdir -p /etc/ppp
+	{
+		echo "# 由 /etc/init.d/yongqiang-ctl 自动生成（PPPoE + PPTP 账号），手工修改会被覆盖"
+		echo "# 格式：用户名  服务  密码  固定IP"
+		for sec in $(yq_sections pppoe_account); do
+			u=$(uci -q get "$sec.username"); p=$(uci -q get "$sec.password"); ip=$(uci -q get "$sec.ip")
+			[ -n "$u" ] && [ -n "$p" ] && echo "$u	*	$p	${ip:-*}"
+		done
+		for sec in $(yq_sections pptp_account); do
+			u=$(uci -q get "$sec.username"); p=$(uci -q get "$sec.password"); ip=$(uci -q get "$sec.ip")
+			[ -n "$u" ] && [ -n "$p" ] && echo "$u	pptp-server	$p	${ip:-*}"
+		done
+	} > /etc/ppp/chap-secrets
+	chmod 600 /etc/ppp/chap-secrets
+}
+
+# ---------- 1) WAN 管理访问控制 ----------
+apply_wan_admin() {
+	local wan_admin wan_ports wan_src_ip s
+	wan_admin=$(yq_get access.wan_admin "$(yq_get main.wan_admin 0)")
+	wan_ports=$(yq_get access.wan_ports "$(yq_get main.wan_ports '22 80')")
+	wan_src_ip=$(yq_get access.wan_src_ip "$(yq_get main.wan_src_ip '')")
+
 	for s in $(uci show firewall 2>/dev/null \
 		| grep -E "^firewall\.@rule\[[0-9]+\]\.name='Allow-WAN-Admin'" \
 		| cut -d= -f1 | sed 's/^firewall\.//; s/\.name$//'); do
@@ -25,7 +74,7 @@ apply() {
 	done
 
 	if [ "$wan_admin" = "1" ]; then
-		uci add firewall rule
+		uci add firewall rule >/dev/null
 		uci set firewall.@rule[-1].name='Allow-WAN-Admin'
 		uci set firewall.@rule[-1].src='wan'
 		uci set firewall.@rule[-1].proto='tcp'
@@ -33,27 +82,35 @@ apply() {
 		[ -n "$wan_src_ip" ] && uci set firewall.@rule[-1].src_ip="$wan_src_ip"
 		uci set firewall.@rule[-1].target='ACCEPT'
 		uci set uhttpd.main.rfc1918_filter='0'
-		for d in $(uci show dropbear 2>/dev/null \
+		for s in $(uci show dropbear 2>/dev/null \
 			| grep -E '^dropbear\.[^.]+=dropbear' \
 			| cut -d= -f1 | sed 's/^dropbear\.//'); do
-			uci -q delete "dropbear.$d.Interface"
+			uci -q delete "dropbear.$s.Interface"
 		done
 	else
 		uci set uhttpd.main.rfc1918_filter='1'
-		for d in $(uci show dropbear 2>/dev/null \
+		for s in $(uci show dropbear 2>/dev/null \
 			| grep -E '^dropbear\.[^.]+=dropbear' \
 			| cut -d= -f1 | sed 's/^dropbear\.//'); do
-			uci set "dropbear.$d.Interface=lan"
+			uci set "dropbear.$s.Interface=lan"
 		done
 	fi
 	uci commit firewall
 	uci commit dropbear
 	uci commit uhttpd
-	/etc/init.d/firewall restart >/dev/null 2>&1
-	/etc/init.d/dropbear restart >/dev/null 2>&1
-	/etc/init.d/uhttpd restart >/dev/null 2>&1
 
-	# ---------- 2) TR-069 / CWMP ACS（acsd） ----------
+	# uhttpd/dropbear 重启会中断当前 HTTP/SSH 会话，仅在访问控制变化时延迟重启，
+	# 保证页面「保存并应用」请求能正常返回。
+	if yq_changed wan_admin "$wan_admin|$wan_ports|$wan_src_ip"; then
+		( sleep 2; /etc/init.d/dropbear restart >/dev/null 2>&1 ) &
+		( sleep 2; /etc/init.d/uhttpd restart >/dev/null 2>&1 ) &
+	fi
+}
+
+# ---------- 2) TR-069 ACS ----------
+apply_acs() {
+	local acsd_en
+	acsd_en=$(yq_get access.acsd "$(yq_get main.acsd 0)")
 	if [ "$acsd_en" = "1" ]; then
 		/etc/init.d/acsd enable >/dev/null 2>&1
 		/etc/init.d/acsd restart >/dev/null 2>&1
@@ -61,19 +118,279 @@ apply() {
 		/etc/init.d/acsd stop >/dev/null 2>&1
 		/etc/init.d/acsd disable >/dev/null 2>&1
 	fi
+}
 
-	# ---------- 3) PPPoE 服务端 ----------
-	if [ "$pppoe_en" = "1" ]; then
-		uci set pppoe.yongqiang.enabled='1'
-		uci commit pppoe
-		/etc/init.d/pppoe-server enable >/dev/null 2>&1
-		/etc/init.d/pppoe-server restart >/dev/null 2>&1
-	else
-		uci set pppoe.yongqiang.enabled='0'
-		uci commit pppoe
-		/etc/init.d/pppoe-server stop >/dev/null 2>&1
-		/etc/init.d/pppoe-server disable >/dev/null 2>&1
+# ---------- 3) PPPoE 服务端 ----------
+apply_pppoe() {
+	local en iface ac svc localip firstip maxsess dns1 dns2
+	en=$(yq_get pppoe_srv.enabled "$(yq_get main.pppoe_server 0)")
+	iface=$(yq_get pppoe_srv.interface 'lan')
+	ac=$(yq_get pppoe_srv.ac_name 'yongqiang-ac')
+	svc=$(yq_get pppoe_srv.service_name 'yongqiang-internet')
+	localip=$(yq_get pppoe_srv.localip '10.8.0.1')
+	firstip=$(yq_get pppoe_srv.firstremoteip '10.8.0.100')
+	maxsess=$(yq_get pppoe_srv.maxsessions '64')
+	dns1=$(yq_get pppoe_srv.dns1 '223.5.5.5')
+	dns2=$(yq_get pppoe_srv.dns2 '119.29.29.29')
+
+	uci -q delete pppoe.yongqiang
+	uci set pppoe.yongqiang=pppoe_server
+	uci set pppoe.yongqiang.enabled="$en"
+	uci set pppoe.yongqiang.interface="$iface"
+	uci set pppoe.yongqiang.ac_name="$ac"
+	uci set pppoe.yongqiang.service_name="$svc"
+	uci set pppoe.yongqiang.localip="$localip"
+	uci set pppoe.yongqiang.firstremoteip="$firstip"
+	uci set pppoe.yongqiang.maxsessions="$maxsess"
+	uci set pppoe.yongqiang.optionsfile='/etc/ppp/pppoe-server-options'
+	uci commit pppoe
+
+	{
+		echo "# 由 /etc/init.d/yongqiang-ctl 生成（PPPoE 服务端全局选项）"
+		echo "require-chap"
+		echo "login"
+		echo "lcp-echo-interval 10"
+		echo "lcp-echo-failure 2"
+		echo "mtu 1492"
+		echo "mru 1492"
+		echo "netmask 255.255.255.0"
+		[ -n "$dns1" ] && echo "ms-dns $dns1"
+		[ -n "$dns2" ] && echo "ms-dns $dns2"
+	} > /etc/ppp/pppoe-server-options
+	chmod 644 /etc/ppp/pppoe-server-options
+
+	if [ -x /etc/init.d/pppoe-server ]; then
+		if [ "$en" = "1" ]; then
+			/etc/init.d/pppoe-server enable >/dev/null 2>&1
+			/etc/init.d/pppoe-server restart >/dev/null 2>&1
+		else
+			/etc/init.d/pppoe-server stop >/dev/null 2>&1
+			/etc/init.d/pppoe-server disable >/dev/null 2>&1
+		fi
 	fi
+}
+
+# ---------- 4) 语音服务器（Asterisk SIP） ----------
+apply_voice() {
+	local en bind port sec num pw cid
+	en=$(yq_get voice_srv.enabled 0)
+	bind=$(yq_get voice_srv.bind '0.0.0.0')
+	port=$(yq_get voice_srv.port '5060')
+
+	mkdir -p /etc/asterisk
+	{
+		echo "; 由 /etc/init.d/yongqiang-ctl 生成（SIP 服务端 + 分机）"
+		echo "[general]"
+		echo "udpbindaddr=$bind"
+		echo "bindport=$port"
+		echo "context=internal"
+		echo "allowguest=no"
+		echo "alwaysauthreject=yes"
+		echo "srvlookup=no"
+		echo "language=zh"
+		echo "disallow=all"
+		echo "allow=ulaw"
+		echo "allow=alaw"
+		echo "nat=force_rport,comedia"
+		echo "directmedia=no"
+		echo "qualify=yes"
+		echo "session-timers=refuse"
+		echo "videosupport=no"
+		echo "notifyringing=yes"
+		echo "limitonpeers=yes"
+		echo
+		for sec in $(yq_sections voice_ext); do
+			num=$(uci -q get "$sec.number"); pw=$(uci -q get "$sec.password"); cid=$(uci -q get "$sec.callerid")
+			[ -n "$num" ] && [ -n "$pw" ] || continue
+			echo "[$num]"
+			echo "type=friend"
+			echo "secret=$pw"
+			echo "callerid=$num <${cid:-$num}>"
+			echo "host=dynamic"
+			echo "context=internal"
+			echo "disallow=all"
+			echo "allow=ulaw"
+			echo "allow=alaw"
+			echo "qualify=yes"
+			echo
+		done
+	} > /etc/asterisk/sip.conf
+
+	{
+		echo "; 由 /etc/init.d/yongqiang-ctl 生成（分机互拨）"
+		echo "[general]"
+		echo "static=yes"
+		echo "writeprotect=yes"
+		echo "clearglobalvars=no"
+		echo
+		echo "[internal]"
+		echo 'exten => _X.,1,NoOp(Internal call ${EXTEN} from ${CALLERID(num)})'
+		echo ' same => n,Dial(SIP/${EXTEN},30)'
+		echo ' same => n,Hangup()'
+	} > /etc/asterisk/extensions.conf
+
+	# 放开 chan_sip 模块自动加载（默认 modules.conf 里写了 noload = chan_sip.so）
+	[ -f /etc/asterisk/modules.conf ] && \
+		sed -i '/^[[:space:]]*noload[[:space:]]*=[[:space:]]*chan_sip\.so/d' /etc/asterisk/modules.conf
+
+	uci -q set asterisk.general.enabled="$en"
+	uci commit asterisk
+
+	if [ -x /etc/init.d/asterisk ]; then
+		if [ "$en" = "1" ]; then
+			/etc/init.d/asterisk enable >/dev/null 2>&1
+			/etc/init.d/asterisk restart >/dev/null 2>&1
+		else
+			/etc/init.d/asterisk stop >/dev/null 2>&1
+			/etc/init.d/asterisk disable >/dev/null 2>&1
+		fi
+	fi
+}
+
+# ---------- 5) 动态 DNS ----------
+apply_ddns() {
+	local en svc domain user pass iface interval url
+	en=$(yq_get ddns_main.enabled 0)
+	svc=$(yq_get ddns_main.service 'aliyun.com')
+	domain=$(yq_get ddns_main.domain '')
+	user=$(yq_get ddns_main.username '')
+	pass=$(yq_get ddns_main.password '')
+	iface=$(yq_get ddns_main.interface 'wan')
+	interval=$(yq_get ddns_main.interval '10')
+	url=$(yq_get ddns_main.update_url '')
+
+	mkdir -p /etc/config
+	{
+		echo "# 由 /etc/init.d/yongqiang-ctl 生成（动态 DNS）"
+		echo "config ddns 'global'"
+		echo "	option ddns_dateformat '%F %R'"
+		echo "	option ddns_loglines '250'"
+		echo "	option upd_privateip '0'"
+		echo
+		echo "config service 'yongqiang'"
+		echo "	option enabled '$en'"
+		echo "	option service_name '$svc'"
+		echo "	option domain '$domain'"
+		echo "	option lookup_host '$domain'"
+		echo "	option username '$user'"
+		echo "	option password '$pass'"
+		echo "	option update_url '$url'"
+		echo "	option use_ipv6 '0'"
+		echo "	option ip_source 'interface'"
+		echo "	option ip_interface '$iface'"
+		echo "	option check_interval '$interval'"
+		echo "	option check_unit 'minutes'"
+		echo "	option force_interval '72'"
+		echo "	option force_unit 'hours'"
+		echo "	option retry_interval '60'"
+		echo "	option retry_unit 'seconds'"
+	} > /etc/config/ddns
+
+	if [ -x /etc/init.d/ddns ]; then
+		if [ "$en" = "1" ] && [ -n "$domain" ]; then
+			/etc/init.d/ddns enable >/dev/null 2>&1
+			/etc/init.d/ddns restart >/dev/null 2>&1
+		else
+			/etc/init.d/ddns stop >/dev/null 2>&1
+			/etc/init.d/ddns disable >/dev/null 2>&1
+		fi
+	fi
+}
+
+# ---------- 6) VPN：PPTP 服务端 ----------
+apply_pptp() {
+	local en localip remoteip dns1 dns2 s
+	en=$(yq_get pptp_srv.enabled 0)
+	localip=$(yq_get pptp_srv.localip '192.168.100.1')
+	remoteip=$(yq_get pptp_srv.remoteip '192.168.100.20-40')
+	dns1=$(yq_get pptp_srv.dns1 '223.5.5.5')
+	dns2=$(yq_get pptp_srv.dns2 '119.29.29.29')
+
+	mkdir -p /var/etc
+	{
+		echo "# 由 /etc/init.d/yongqiang-ctl 生成（PPTP 服务端）"
+		echo "speed 115200"
+		echo "stimeout 10"
+		echo "localip $localip"
+		echo "remoteip $remoteip"
+	} > /var/etc/yq-pptpd.conf
+
+	{
+		cat /etc/ppp/options.pptpd 2>/dev/null
+		echo
+		echo "# 由 yongqiang-ctl 追加"
+		[ -n "$dns1" ] && echo "ms-dns $dns1"
+		[ -n "$dns2" ] && echo "ms-dns $dns2"
+	} > /var/etc/yq-options.pptpd
+
+	# 防火墙放行 PPTP（TCP 1723 + GRE），未启用时清理
+	for s in $(uci show firewall 2>/dev/null \
+		| grep -E "^firewall\.@rule\[[0-9]+\]\.name='Allow-PPTP-'" \
+		| cut -d= -f1 | sed 's/^firewall\.//; s/\.name$//'); do
+		uci -q delete "firewall.$s"
+	done
+	if [ "$en" = "1" ]; then
+		uci add firewall rule >/dev/null
+		uci set firewall.@rule[-1].name='Allow-PPTP-TCP'
+		uci set firewall.@rule[-1].src='wan'
+		uci set firewall.@rule[-1].proto='tcp'
+		uci set firewall.@rule[-1].dest_port='1723'
+		uci set firewall.@rule[-1].target='ACCEPT'
+		uci add firewall rule >/dev/null
+		uci set firewall.@rule[-1].name='Allow-PPTP-GRE'
+		uci set firewall.@rule[-1].src='wan'
+		uci set firewall.@rule[-1].proto='gre'
+		uci set firewall.@rule[-1].target='ACCEPT'
+	fi
+	uci commit firewall
+
+	# 停用包自带 pptpd（它会覆盖 /etc/ppp/chap-secrets），改用 yq-pptpd
+	if [ -x /etc/init.d/pptpd ]; then
+		/etc/init.d/pptpd stop >/dev/null 2>&1
+		/etc/init.d/pptpd disable >/dev/null 2>&1
+	fi
+
+	if [ -x /etc/init.d/yq-pptpd ]; then
+		if [ "$en" = "1" ]; then
+			/etc/init.d/yq-pptpd enable >/dev/null 2>&1
+			/etc/init.d/yq-pptpd restart >/dev/null 2>&1
+		else
+			/etc/init.d/yq-pptpd stop >/dev/null 2>&1
+			/etc/init.d/yq-pptpd disable >/dev/null 2>&1
+		fi
+	fi
+}
+
+# ---------- 7) VPN：SoftEther ----------
+apply_softether() {
+	local en
+	en=$(yq_get softether_srv.enabled 0)
+	if [ -x /etc/init.d/softethervpnserver ]; then
+		if [ "$en" = "1" ]; then
+			/etc/init.d/softethervpnserver enable >/dev/null 2>&1
+			/etc/init.d/softethervpnserver restart >/dev/null 2>&1
+		else
+			/etc/init.d/softethervpnserver stop >/dev/null 2>&1
+			/etc/init.d/softethervpnserver disable >/dev/null 2>&1
+		fi
+	fi
+}
+
+apply() {
+	# LuCI 的 map.save() 只写了 UCI 暂存文件，尚未 commit；此处先提交再读取生效
+	uci -q commit yongqiang
+	echo "$(date '+%F %T') apply start (acsd=$(uci -q get yongqiang.access.acsd) pppoe=$(uci -q get yongqiang.pppoe_srv.enabled))" >> /tmp/yq_apply.log
+	apply_wan_admin
+	apply_acs
+	write_chap_secrets
+	apply_pppoe
+	apply_voice
+	apply_ddns
+	apply_pptp
+	apply_softether
+	# 所有 firewall 规则（WAN 管理 / PPTP）改完后统一重载一次
+	/etc/init.d/firewall restart >/dev/null 2>&1
+	echo "$(date '+%F %T') apply done" >> /tmp/yq_apply.log
 }
 
 start() { apply; }
