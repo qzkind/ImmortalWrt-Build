@@ -170,7 +170,7 @@ apply_pppoe() {
 	fi
 }
 
-# ---------- 4) 语音服务器（Asterisk SIP） ----------
+# ---------- 4) 语音服务器（Asterisk PJSIP 服务端） ----------
 apply_voice() {
 	local en bind port sec num pw cid
 	en=$(yq_get voice_srv.enabled 0)
@@ -179,42 +179,57 @@ apply_voice() {
 
 	mkdir -p /etc/asterisk
 	{
-		echo "; 由 /etc/init.d/yongqiang-ctl 生成（SIP 服务端 + 分机）"
-		echo "[general]"
-		echo "udpbindaddr=$bind"
-		echo "bindport=$port"
+		echo "; 由 /etc/init.d/yongqiang-ctl 生成（Asterisk PJSIP 服务端 + 分机）"
+		echo "[global]"
+		echo "max_forwards=20"
+		echo
+		echo "[transport-udp]"
+		echo "type=transport"
+		echo "protocol=udp"
+		echo "bind=$bind:$port"
+		echo "local_net=192.168.0.0/16"
+		echo "local_net=10.0.0.0/8"
+		echo "local_net=172.16.0.0/12"
+		echo
+		echo "[endpoint-template](!)"
+		echo "type=endpoint"
+		echo "transport=transport-udp"
 		echo "context=internal"
-		echo "allowguest=no"
-		echo "alwaysauthreject=yes"
-		echo "srvlookup=no"
-		echo "language=zh"
 		echo "disallow=all"
 		echo "allow=ulaw"
 		echo "allow=alaw"
-		echo "nat=force_rport,comedia"
-		echo "directmedia=no"
-		echo "qualify=yes"
-		echo "session-timers=refuse"
-		echo "videosupport=no"
-		echo "notifyringing=yes"
-		echo "limitonpeers=yes"
+		echo "direct_media=no"
+		echo "rtp_symmetric=yes"
+		echo "force_rport=yes"
+		echo "rewrite_contact=yes"
+		echo "language=zh"
+		echo
+		echo "[auth-template](!)"
+		echo "type=auth"
+		echo "auth_type=userpass"
+		echo
+		echo "[aor-template](!)"
+		echo "type=aor"
+		echo "max_contacts=2"
+		echo "remove_existing=yes"
 		echo
 		for sec in $(yq_sections voice_ext); do
 			num=$(uci -q get "$sec.number"); pw=$(uci -q get "$sec.password"); cid=$(uci -q get "$sec.callerid")
 			[ -n "$num" ] && [ -n "$pw" ] || continue
-			echo "[$num]"
-			echo "type=friend"
-			echo "secret=$pw"
+			echo "[$num](endpoint-template)"
+			echo "auth=$num"
+			echo "aors=$num"
 			echo "callerid=$num <${cid:-$num}>"
-			echo "host=dynamic"
-			echo "context=internal"
-			echo "disallow=all"
-			echo "allow=ulaw"
-			echo "allow=alaw"
-			echo "qualify=yes"
+			echo
+			echo "[$num](auth-template)"
+			echo "username=$num"
+			echo "password=$pw"
+			echo
+			echo "[$num](aor-template)"
 			echo
 		done
-	} > /etc/asterisk/sip.conf
+	} > /etc/asterisk/pjsip.conf
+	rm -f /etc/asterisk/sip.conf
 
 	{
 		echo "; 由 /etc/init.d/yongqiang-ctl 生成（分机互拨）"
@@ -225,13 +240,13 @@ apply_voice() {
 		echo
 		echo "[internal]"
 		echo 'exten => _X.,1,NoOp(Internal call ${EXTEN} from ${CALLERID(num)})'
-		echo ' same => n,Dial(SIP/${EXTEN},30)'
+		echo ' same => n,Dial(PJSIP/${EXTEN},30)'
 		echo ' same => n,Hangup()'
 	} > /etc/asterisk/extensions.conf
 
-	# 放开 chan_sip 模块自动加载（默认 modules.conf 里写了 noload = chan_sip.so）
+	# 放开 PJSIP 通道自动加载（避免 modules.conf 中残留 noload 项）
 	[ -f /etc/asterisk/modules.conf ] && \
-		sed -i '/^[[:space:]]*noload[[:space:]]*=[[:space:]]*chan_sip\.so/d' /etc/asterisk/modules.conf
+		sed -i '/^[[:space:]]*noload[[:space:]]*=[[:space:]]*\(chan_pjsip\|chan_sip\)\.so/d' /etc/asterisk/modules.conf
 
 	uci -q set asterisk.general.enabled="$en"
 	uci commit asterisk

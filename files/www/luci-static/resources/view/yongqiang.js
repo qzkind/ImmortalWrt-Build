@@ -102,8 +102,8 @@ return view.extend({
 		o.datatype = 'ipaddr';
 		o.rmempty = true;
 
-		s = m.section(form.NamedSection, 'voice_srv', 'voice', _('语音服务器（Asterisk SIP）'),
-			_('内置 Asterisk SIP PBX：在下方登记分机号与密码后，话机或软电话注册到本机即可分机互拨。'));
+		s = m.section(form.NamedSection, 'voice_srv', 'voice', _('语音服务器（Asterisk PJSIP）'),
+			_('内置 Asterisk PJSIP PBX：在下方登记分机号与密码后，话机或软电话注册到本机即可分机互拨。'));
 		s.addremove = false;
 
 		o = s.option(form.Flag, 'enabled', _('启用语音服务器'));
