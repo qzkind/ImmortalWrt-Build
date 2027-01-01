@@ -3,6 +3,7 @@
 # 永强网络 · 主控执行器
 # 读取 /etc/config/yongqiang，生成各服务真实配置并启停：
 #   1) WAN 管理访问控制（LuCI/SSH）
+#   1b) 本地控制台（显示器/串口）登录认证
 #   2) TR-069 / CWMP ACS（acsd）
 #   3) PPPoE 服务端（rp-pppoe，账号写在 /etc/ppp/chap-secrets）
 #   4) 语音服务器（Asterisk SIP，生成 sip.conf / extensions.conf）
@@ -105,6 +106,16 @@ apply_wan_admin() {
 		( sleep 2; /etc/init.d/dropbear restart >/dev/null 2>&1 ) &
 		( sleep 2; /etc/init.d/uhttpd restart >/dev/null 2>&1 ) &
 	fi
+}
+
+# ---------- 1b) 本地控制台（显示器 / 串口）登录认证 ----------
+# system.@system[0].ttylogin=1 时 /usr/libexec/login.sh 调用 /bin/login（要求账号密码），
+# 否则走 /bin/login -f root 免密自动登录。立即生效，无需重启或断开当前会话。
+apply_console_login() {
+	local en
+	en=$(yq_get access.console_login 1)
+	uci -q set system.@system[0].ttylogin="$en"
+	uci -q commit system
 }
 
 # ---------- 2) TR-069 ACS ----------
@@ -396,6 +407,7 @@ apply() {
 	uci -q commit yongqiang
 	echo "$(date '+%F %T') apply start (acsd=$(uci -q get yongqiang.access.acsd) pppoe=$(uci -q get yongqiang.pppoe_srv.enabled))" >> /tmp/yq_apply.log
 	apply_wan_admin
+	apply_console_login
 	apply_acs
 	write_chap_secrets
 	apply_pppoe

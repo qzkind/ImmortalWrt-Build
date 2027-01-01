@@ -1,4 +1,7 @@
 #!/bin/sh
 # 启用「永强网络服务与访问控制」开机应用（按 /etc/config/yongqiang 中的勾选状态）
 /etc/init.d/yongqiang-ctl enable >/dev/null 2>&1
+# 本地显示器/串口控制台默认要求账号密码登录，防止接屏免密进入 root
+uci -q set system.@system[0].ttylogin=1
+uci -q commit system
 exit 0

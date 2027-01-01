@@ -22,6 +22,11 @@ return view.extend({
 			_('管理通道安全设置，以及自研 TR-069 服务。'));
 		s.addremove = false;
 
+		o = s.option(form.Flag, 'console_login', _('本地控制台（接显示器 / 串口）需账号密码登录'));
+		o.default = '1';
+		o.rmempty = false;
+		o.description = _('开启后接显示器或串口线进入控制台必须输入 root 账号与密码；关闭则免密自动登录 root。');
+
 		o = s.option(form.Flag, 'wan_admin', _('允许从 WAN 口访问 LuCI / SSH'));
 		o.default = '0';
 		o.rmempty = false;
