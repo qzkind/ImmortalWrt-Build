@@ -265,22 +265,80 @@ return view.extend({
 		o.datatype = 'ipaddr';
 		o.placeholder = '*（任意）';
 
+		const TABS = [
+			{ id: 'access', label: '访问控制与内置服务' },
+			{ id: 'pppoe', label: 'PPPoE 服务端' },
+			{ id: 'voice', label: '语音服务器' },
+			{ id: 'ddns', label: '动态 DNS' },
+			{ id: 'pptp', label: 'VPN · PPTP' },
+			{ id: 'softether', label: 'VPN · SoftEther' }
+		];
+		const TABLE_TAB = {
+			'cbi-yongqiang-pppoe_account': 'pppoe',
+			'cbi-yongqiang-voice_ext': 'voice',
+			'cbi-yongqiang-pptp_account': 'pptp'
+		};
+
+		function yqActivate(id, mapEl) {
+			window.__yqTab = id;
+			mapEl = mapEl || document.getElementById('cbi-yongqiang');
+			if (!mapEl) return;
+			const bar = mapEl.querySelector(':scope > .yq-tabs');
+			if (bar) {
+				bar.querySelectorAll('[data-yq-tab-btn]').forEach((b) =>
+					b.classList.toggle('active', b.getAttribute('data-yq-tab-btn') === id));
+			}
+			mapEl.querySelectorAll(':scope > .cbi-section').forEach((s) => {
+				s.hidden = (s.getAttribute('data-yq-tab') !== id);
+			});
+		}
+
+		function yqInstallTabs(mapEl) {
+			mapEl = mapEl || document.getElementById('cbi-yongqiang');
+			if (!mapEl) return;
+			const old = mapEl.querySelector(':scope > .yq-tabs');
+			if (old) old.remove();
+			const sections = Array.from(mapEl.querySelectorAll(':scope > .cbi-section'));
+			const cards = sections.filter((s) => !s.classList.contains('cbi-tblsection'));
+			const tables = sections.filter((s) => s.classList.contains('cbi-tblsection'));
+			const bar = E('div', { class: 'yq-tabs' });
+			TABS.forEach((t, i) => {
+				bar.appendChild(E('button', {
+					type: 'button', class: 'yq-tab', 'data-yq-tab-btn': t.id
+				}, t.label));
+				if (cards[i]) cards[i].setAttribute('data-yq-tab', t.id);
+			});
+			tables.forEach((s) => {
+				if (TABLE_TAB[s.id]) s.setAttribute('data-yq-tab', TABLE_TAB[s.id]);
+			});
+			mapEl.insertBefore(bar, sections[0] || null);
+			yqActivate(window.__yqTab || TABS[0].id, mapEl);
+		}
+
+		if (!window.__yqTabBound) {
+			document.addEventListener('click', (ev) => {
+				const btn = ev.target.closest('[data-yq-tab-btn]');
+				if (btn) yqActivate(btn.getAttribute('data-yq-tab-btn'));
+			});
+			window.__yqTabBound = true;
+		}
+
+		const origRenderContents = m.renderContents.bind(m);
+		m.renderContents = function () {
+			return Promise.resolve(origRenderContents()).then((r) => {
+				yqInstallTabs(r && r.id === 'cbi-yongqiang' ? r : null);
+				return r;
+			});
+		};
+
 		return m.render().then((node) => {
 			const css = [
-				'#cbi-yongqiang{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:stretch}',
-				'#cbi-yongqiang > h2,#cbi-yongqiang > .cbi-map-descr{grid-column:1/-1;margin-bottom:0}',
-				'#cbi-yongqiang > .cbi-section{margin:0;min-width:0;box-sizing:border-box;padding:14px 16px;height:100%}',
-				'#cbi-yongqiang > .cbi-section .cbi-section-title{margin-bottom:6px;font-size:16px}',
-				'#cbi-yongqiang > .cbi-section .cbi-section-descr{margin-bottom:8px;font-size:12px;opacity:.8}',
-				'#cbi-yongqiang .cbi-value{display:flex;align-items:flex-start;gap:10px;padding:5px 0}',
-				'#cbi-yongqiang .cbi-value-title{float:none;display:block;width:42%;min-width:0;text-align:right;padding:4px 0 0;font-size:13px}',
-				'#cbi-yongqiang .cbi-value-field{display:block;width:58%;min-width:0}',
-				'#cbi-yongqiang .cbi-value-field > input,#cbi-yongqiang .cbi-value-field > .cbi-dropdown{width:100%}',
-				'#cbi-yongqiang .cbi-value-description{display:block;padding:3px 0 0;font-size:11px;opacity:.65;line-height:1.3}',
-				'#cbi-yongqiang .cbi-section-table-row{padding:6px 8px;margin-bottom:4px}',
-				'#cbi-yongqiang > .cbi-section.cbi-tblsection{overflow-x:auto}',
-				'#cbi-yongqiang > #cbi-yongqiang-pptp_account{grid-column:1/-1}',
-				'@media (max-width:900px){#cbi-yongqiang{grid-template-columns:1fr}}'
+				'#cbi-yongqiang > .yq-tabs{display:flex;flex-wrap:wrap;gap:26px;margin:6px 0 16px;border-bottom:1px solid rgba(128,128,128,.18)}',
+				'#cbi-yongqiang > .yq-tabs .yq-tab{cursor:pointer;padding:8px 2px 10px;border:0;border-bottom:2px solid transparent;background:none;color:inherit;opacity:.65;font-size:14px;font-weight:500;white-space:nowrap;transition:all .15s}',
+				'#cbi-yongqiang > .yq-tabs .yq-tab:hover{opacity:1;color:#2f6fed}',
+				'#cbi-yongqiang > .yq-tabs .yq-tab.active{opacity:1;color:#2f6fed;border-bottom-color:#2f6fed;font-weight:600}',
+				'#cbi-yongqiang > .cbi-section[hidden]{display:none!important}',
+				'#cbi-yongqiang .cbi-section-table-row{padding:6px 8px;margin-bottom:4px}'
 			].join('\n');
 			return E([E('style', { id: 'yq-layout-css' }, css), node]);
 		});
@@ -289,7 +347,7 @@ return view.extend({
 	/* 先提交 UCI 再应用服务，确保 yongqiang-ctl 读到的是刚保存的配置 */
 	handleSaveApply(ev, mode) {
 		return this.handleSave(ev)
-			.then(() => uci.apply(10))
+			.then(() => uci.apply(10).catch(() => null))
 			.then(() => fs.exec('/etc/init.d/yongqiang-ctl'))
 			.then((res) => {
 				ui.changes.init();
